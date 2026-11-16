@@ -6,7 +6,32 @@ if (session_status() == PHP_SESSION_NONE) {
 /** @var mysqli $koneksi */
 require_once("koneksi.php");
 
-$sql = "SELECT id, username, password, role, created_at FROM users ORDER BY id ASC";
+// 1. Tangkap parameter pencarian, limit, dan halaman
+$cari = isset($_GET['cari']) ? trim($_GET['cari']) : '';
+$limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 10;
+$halaman = isset($_GET['halaman']) ? (int)$_GET['halaman'] : 1;
+if ($halaman < 1) $halaman = 1;
+$mulai = ($halaman - 1) * $limit;
+
+// 2. Buat kondisi WHERE jika ada pencarian
+$where = "";
+if (!empty($cari)) {
+    $cari_esc = mysqli_real_escape_string($koneksi, $cari);
+    $where = " WHERE username LIKE '%$cari_esc%' OR role LIKE '%$cari_esc%' OR created_at LIKE '%$cari_esc%'";
+}
+
+// 3. Hitung total data untuk pagination
+$sql_count = "SELECT COUNT(*) AS total FROM users" . $where;
+$result_count = mysqli_query($koneksi, $sql_count);
+$row_count = mysqli_fetch_assoc($result_count);
+$total_data = $row_count['total'] ?? 0;
+$total_halaman = ceil($total_data / $limit);
+if ($total_halaman < 1) $total_halaman = 1;
+if ($halaman > $total_halaman) $halaman = $total_halaman;
+$mulai = ($halaman - 1) * $limit;
+
+// 4. Query utama dengan LIMIT dan OFFSET
+$sql = "SELECT id, username, password, role, created_at FROM users" . $where . " ORDER BY id ASC LIMIT $mulai, $limit";
 $hasil = mysqli_query($koneksi, $sql);
 $data = [];
 
@@ -139,6 +164,16 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
             transform: translateY(-1px);
         }
 
+        /* Pagination Kustom */
+        .page-link.active, .active > .page-link {
+            background-color: #5c1d1d !important;
+            border-color: #5c1d1d !important;
+            color: #fce8b2 !important;
+        }
+        .page-link {
+            color: #5c1d1d;
+        }
+
         .ruby-hr {
             border-color: #d4af37 !important;
             opacity: 0.3;
@@ -159,6 +194,32 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
         </div>
         <hr class="ruby-hr mb-4">
 
+        <!-- Form Filter: Tampilkan Data per Halaman & Pencarian -->
+        <form method="GET" action="" class="row g-3 align-items-center mb-4">
+            <div class="col-auto d-flex align-items-center">
+                <label class="me-2 text-muted small">Tampilkan</label>
+                <select name="limit" class="form-select form-select-sm" style="width: 75px;" onchange="this.form.submit()">
+                    <option value="5" <?= ($limit == 5) ? 'selected' : ''; ?>>5</option>
+                    <option value="10" <?= ($limit == 10) ? 'selected' : ''; ?>>10</option>
+                    <option value="25" <?= ($limit == 25) ? 'selected' : ''; ?>>25</option>
+                    <option value="50" <?= ($limit == 50) ? 'selected' : ''; ?>>50</option>
+                    <option value="100" <?= ($limit == 100) ? 'selected' : ''; ?>>100</option>
+                </select>
+                <span class="ms-2 text-muted small">data per halaman</span>
+            </div>
+            
+            <div class="col-auto ms-auto">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text" name="cari" class="form-control border-start-0" placeholder="Cari username/role..." value="<?= htmlspecialchars($cari); ?>">
+                    <button class="btn btn-outline-secondary btn-sm" type="submit">Cari</button>
+                    <?php if (!empty($cari)): ?>
+                        <a href="?" class="btn btn-outline-danger btn-sm">Reset</a>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </form>
+
         <div class="card border-0 bg-transparent">
             <div class="card-body p-0">
                 <div class="table-responsive">
@@ -176,7 +237,7 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
                         <tbody>
                             <?php
                             if (!empty($data)) {
-                                $no = 1;
+                                $no = $mulai + 1;
                                 foreach ($data as $user) {
                             ?>
                             <tr>
@@ -203,6 +264,34 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
                         </tbody>
                     </table>
                 </div>
+
+                <!-- Pagination / Navigasi Halaman di Bawah Tabel -->
+                <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+                    <div class="text-muted small">
+                        Menampilkan halaman <?= $halaman; ?> dari <?= $total_halaman; ?> (Total: <?= $total_data; ?> data)
+                    </div>
+                    <nav>
+                        <ul class="pagination pagination-sm mb-0">
+                            <!-- Tombol Sebelumnya -->
+                            <li class="page-item <?= ($halaman <= 1) ? 'disabled' : ''; ?>">
+                                <a class="page-link" href="?halaman=<?= $halaman - 1; ?>&limit=<?= $limit; ?>&cari=<?= urlencode($cari); ?>">Sebelumnya</a>
+                            </li>
+                            
+                            <!-- Tombol Nomor Halaman -->
+                            <?php for($i = 1; $i <= $total_halaman; $i++): ?>
+                                <li class="page-item <?= ($halaman == $i) ? 'active' : ''; ?>">
+                                    <a class="page-link" href="?halaman=<?= $i; ?>&limit=<?= $limit; ?>&cari=<?= urlencode($cari); ?>"><?= $i; ?></a>
+                                </li>
+                            <?php endfor; ?>
+
+                            <!-- Tombol Selanjutnya -->
+                            <li class="page-item <?= ($halaman >= $total_halaman) ? 'disabled' : ''; ?>">
+                                <a class="page-link" href="?halaman=<?= $halaman + 1; ?>&limit=<?= $limit; ?>&cari=<?= urlencode($cari); ?>">Selanjutnya</a>
+                            </li>
+                        </ul>
+                    </nav>
+                </div>
+
             </div>
         </div>
     </div>

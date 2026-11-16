@@ -8,13 +8,40 @@ require_once('koneksi.php');
 
 /** @var mysqli $koneksi */
 
-// Query database
+// 2. Tangkap parameter pencarian, limit, dan halaman
+$cari = isset($_GET['cari']) ? trim($_GET['cari']) : '';
+$limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 10;
+$halaman = isset($_GET['halaman']) ? (int)$_GET['halaman'] : 1;
+if ($halaman < 1) $halaman = 1;
+$mulai = ($halaman - 1) * $limit;
+
+// 3. Buat kondisi WHERE jika ada pencarian
+$where = "";
+if (!empty($cari)) {
+    $cari_esc = mysqli_real_escape_string($koneksi, $cari);
+    $where = " WHERE users.username LIKE '%$cari_esc%' OR users.role LIKE '%$cari_esc%' OR COALESCE(siswa.nama_siswa, guru.nama) LIKE '%$cari_esc%'";
+}
+
+// 4. Hitung total data untuk pagination
+$sql_count = "SELECT COUNT(*) AS total FROM users 
+              LEFT JOIN siswa ON users.id = siswa.user_id 
+              LEFT JOIN guru ON users.id = guru.user_id" . $where;
+$result_count = mysqli_query($koneksi, $sql_count);
+$row_count = mysqli_fetch_assoc($result_count);
+$total_data = $row_count['total'] ?? 0;
+$total_halaman = ceil($total_data / $limit);
+if ($total_halaman < 1) $total_halaman = 1;
+if ($halaman > $total_halaman) $halaman = $total_halaman;
+$mulai = ($halaman - 1) * $limit;
+
+// 5. Query utama dengan LIMIT dan OFFSET
 $sql = "SELECT users.*, 
         COALESCE(siswa.nama_siswa, guru.nama) AS nama 
         FROM users 
         LEFT JOIN siswa ON users.id = siswa.user_id 
-        LEFT JOIN guru ON users.id = guru.user_id 
-        ORDER BY users.id DESC";
+        LEFT JOIN guru ON users.id = guru.user_id" 
+        . $where . 
+        " ORDER BY users.id DESC LIMIT $mulai, $limit";
 
 $hasil = mysqli_query($koneksi, $sql);
 $data = [];
@@ -147,6 +174,16 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
             transform: translateY(-1px);
         }
 
+        /* Pagination Kustom */
+        .page-link.active, .active > .page-link {
+            background-color: #1b365d !important;
+            border-color: #1b365d !important;
+            color: #f1c40f !important;
+        }
+        .page-link {
+            color: #1b365d;
+        }
+
         /* Garis Pembatas */
         .greek-hr {
             border-color: #2980b9 !important;
@@ -167,10 +204,35 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <div>
                     <h1 class="fw-bold fs-2 m-0">🏛️ Data User / Siswa</h1>
-
                 </div>
             </div>
             <hr class="greek-hr mb-4">
+
+            <!-- Form Filter: Tampilkan Data per Halaman & Pencarian -->
+            <form method="GET" action="" class="row g-3 align-items-center mb-4">
+                <div class="col-auto d-flex align-items-center">
+                    <label class="me-2 text-muted small">Tampilkan</label>
+                    <select name="limit" class="form-select form-select-sm" style="width: 75px;" onchange="this.form.submit()">
+                        <option value="5" <?= ($limit == 5) ? 'selected' : ''; ?>>5</option>
+                        <option value="10" <?= ($limit == 10) ? 'selected' : ''; ?>>10</option>
+                        <option value="25" <?= ($limit == 25) ? 'selected' : ''; ?>>25</option>
+                        <option value="50" <?= ($limit == 50) ? 'selected' : ''; ?>>50</option>
+                        <option value="100" <?= ($limit == 100) ? 'selected' : ''; ?>>100</option>
+                    </select>
+                    <span class="ms-2 text-muted small">data per halaman</span>
+                </div>
+                
+                <div class="col-auto ms-auto">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                        <input type="text" name="cari" class="form-control border-start-0" placeholder="Cari username/nama/role..." value="<?= htmlspecialchars($cari); ?>">
+                        <button class="btn btn-outline-secondary btn-sm" type="submit">Cari</button>
+                        <?php if (!empty($cari)): ?>
+                            <a href="?" class="btn btn-outline-danger btn-sm">Reset</a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </form>
 
             <!-- Card Pembungkus Tabel Agar Lebih Rapi -->
             <div class="card border-0 bg-transparent">
@@ -189,7 +251,7 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
                             <tbody>
                                 <?php
                                 if (!empty($data)) {
-                                    $no = 1;
+                                    $no = $mulai + 1;
                                     foreach ($data as $user) {
                                 ?>
                                   <tr>
@@ -212,19 +274,47 @@ if ($hasil && mysqli_num_rows($hasil) > 0) {
                                 } else {
                                 ?>
                                   <tr>
-                                    <td colspan="5" class="text-center text-muted py-4">Tidak ada data .</td>
+                                    <td colspan="5" class="text-center text-muted py-4">Tidak ada data ditemukan.</td>
                                   </tr>
                                 <?php } ?>
                             </tbody>
                         </table>
                     </div>
+
+                    <!-- Pagination / Navigasi Halaman di Bawah Tabel -->
+                    <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+                        <div class="text-muted small">
+                            Menampilkan halaman <?= $halaman; ?> dari <?= $total_halaman; ?> (Total: <?= $total_data; ?> data)
+                        </div>
+                        <nav>
+                            <ul class="pagination pagination-sm mb-0">
+                                <!-- Tombol Sebelumnya -->
+                                <li class="page-item <?= ($halaman <= 1) ? 'disabled' : ''; ?>">
+                                    <a class="page-link" href="?halaman=<?= $halaman - 1; ?>&limit=<?= $limit; ?>&cari=<?= urlencode($cari); ?>">Sebelumnya</a>
+                                </li>
+                                
+                                <!-- Tombol Nomor Halaman -->
+                                <?php for($i = 1; $i <= $total_halaman; $i++): ?>
+                                    <li class="page-item <?= ($halaman == $i) ? 'active' : ''; ?>">
+                                        <a class="page-link" href="?halaman=<?= $i; ?>&limit=<?= $limit; ?>&cari=<?= urlencode($cari); ?>"><?= $i; ?></a>
+                                    </li>
+                                <?php endfor; ?>
+
+                                <!-- Tombol Selanjutnya -->
+                                <li class="page-item <?= ($halaman >= $total_halaman) ? 'disabled' : ''; ?>">
+                                    <a class="page-link" href="?halaman=<?= $halaman + 1; ?>&limit=<?= $limit; ?>&cari=<?= urlencode($cari); ?>">Selanjutnya</a>
+                                </li>
+                            </ul>
+                        </nav>
+                    </div>
+
                 </div>
             </div>
 
         </div>
     </div>
 
-    <!-- Panggil footer (Tanpa menulis tag </body></html> manual lagi di bawahnya) -->
+    <!-- Panggil footer -->
     <?php 
     if (file_exists('footer.php')) {
         require_once "footer.php"; 

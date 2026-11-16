@@ -102,7 +102,7 @@ $role     = $_SESSION['role'] ?? '';
         <?php } elseif ($role === 'siswa') { ?>
             <!-- Menu Siswa -->
             <li class="nav-item">
-                <a class="nav-link active" href="#">Home</a>
+                <a class="nav-link active" href="daftar_siswa.php">Home</a>
             </li>
             <li class="nav-item">
                 <a class="nav-link" href="nilai_siswa.php">Nilai Siswa</a>
